@@ -1,10 +1,12 @@
 # OpenCode Usage — macOS menu bar
 
+<img src="assets/icon.png" width="128" alt="OpenCode Usage icon">
+
 Компактный status bar item для macOS: в строке меню `$0.69 · 5h 0%`, по клику — поповер с Go-лимитами, расходом, разбивкой по моделям и остатком месячного лимита по каждой модели. Настройки вводятся прямо в приложении — `.env` не нужен.
 
 ## Установка
 
-1. Скачать `OpenCode-Usage-0.1.0-arm64.dmg` со страницы [Releases](https://github.com/vispar-tech/opencode-usage-tray/releases).
+1. Скачать `OpenCode-Usage-0.1.1-arm64.dmg` со страницы [Releases](https://github.com/vispar-tech/opencode-usage-tray/releases).
 2. Открыть DMG, перетащить **OpenCode Usage** в **Applications**.
 3. Запустить приложение из Applications. Сборка подписана ad-hoc (без нотаризации Apple), поэтому при первом запуске macOS может попросить **Right-click → Open** или разрешить в **System Settings → Privacy & Security → Open Anyway**.
 4. В открывшемся окне **Settings** вставить API-ключ OpenCode Console (нужен ключ владельца/админа с правом **Usage › Read**), выбрать план (`Go`, `Go Plus`, `Go Teams`) и интервал обновления. Нажать **Save**.
@@ -68,10 +70,14 @@ python3 -m venv .venv
 ├── pyproject.toml
 ├── requirements.txt
 ├── run.sh
+├── assets/
+│   ├── AppIcon.icns         # иконка macOS-приложения
+│   └── icon.png             # исходник/превью иконки 1024×1024
 ├── packaging/
 │   └── launcher.py          # точка входа для PyInstaller
 ├── scripts/
-│   └── build_dist.sh        # сборка .app (PyInstaller) + DMG + SHA256SUMS в dist/
+│   ├── build_dist.sh        # сборка .app (PyInstaller) + DMG + SHA256SUMS в dist/
+│   └── make_icon.py         # генерация icon.png и AppIcon.icns
 ├── src/
 │   └── opencode_usage/
 │       ├── __init__.py

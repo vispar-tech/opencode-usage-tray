@@ -24,6 +24,7 @@ mkdir -p dist build/pyinstaller build/dmg
   --noconfirm --clean --windowed \
   --name "OpenCode Usage" \
   --osx-bundle-identifier "local.opencode.usage-menubar" \
+  --icon "$ROOT/assets/AppIcon.icns" \
   --paths src \
   --distpath dist \
   --workpath build/pyinstaller \
@@ -51,6 +52,11 @@ rm -rf "dist/OpenCode Usage"
 STAGE="build/dmg"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+# Optional volume icon for the DMG window.
+if [[ -f "$ROOT/assets/AppIcon.icns" && -x /usr/bin/SetFile ]]; then
+  cp "$ROOT/assets/AppIcon.icns" "$STAGE/.VolumeIcon.icns"
+  /usr/bin/SetFile -a C "$STAGE" || true
+fi
 DMG="dist/OpenCode-Usage-${VERSION}-${ARCH}.dmg"
 hdiutil create -volname "OpenCode Usage" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 hdiutil verify "$DMG" >/dev/null
