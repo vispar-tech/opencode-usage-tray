@@ -7,11 +7,26 @@ Visual language follows OpenCode brand guidelines:
 - border/decoration #2E2E2E, strong ink #FAFAFA;
 - OpenCode mark kept at its 4:5 proportions with a quarter-width stroke.
 """
+
 from __future__ import annotations
 
 import math
 import subprocess
 from pathlib import Path
+from typing import Any
+
+import objc  # ruff: ignore[unused-import]
+from AppKit import (
+    NSBezierPath,
+    NSBitmapImageFileTypePNG,
+    NSBitmapImageRep,
+    NSColor,
+    NSDeviceRGBColorSpace,
+    NSGraphicsContext,
+    NSMakePoint,
+    NSMakeRect,
+    NSMakeSize,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
@@ -20,27 +35,15 @@ ICONSET = ASSETS / "AppIcon.iconset"
 ICNS = ASSETS / "AppIcon.icns"
 
 # OpenCode "Making it look like OpenCode" palette (dark theme).
-PAGE = (12, 12, 12)        # #0C0C0C
-BORDER = (46, 46, 46)      # #2E2E2E
-STRONG = (250, 250, 250)   # #FAFAFA
-INK = (238, 238, 238)      # #EEEEEE (logo ink)
-INK_28 = (75, 75, 75)      # #4B4B4B (logo inner shade)
+PAGE = (12, 12, 12)  # #0C0C0C
+BORDER = (46, 46, 46)  # #2E2E2E
+STRONG = (250, 250, 250)  # #FAFAFA
+INK = (238, 238, 238)  # #EEEEEE (logo ink)
+INK_28 = (75, 75, 75)  # #4B4B4B (logo inner shade)
 
 
 def make_png() -> None:
-    import objc  # noqa: F401
-    from AppKit import (
-        NSBezierPath,
-        NSBitmapImageFileTypePNG,
-        NSBitmapImageRep,
-        NSColor,
-        NSDeviceRGBColorSpace,
-        NSGraphicsContext,
-        NSMakePoint,
-        NSMakeRect,
-        NSMakeSize,
-    )
-
+    """Render the 1024px icon PNG following the OpenCode brand palette."""
     size = 1024
     rep = NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
         None, size, size, 8, 4, True, False, NSDeviceRGBColorSpace, 0, 0
@@ -50,7 +53,7 @@ def make_png() -> None:
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.setCurrentContext_(ctx)
 
-    def color(rgb, alpha: float = 1.0):
+    def color(rgb: tuple[int, int, int], alpha: float = 1.0) -> Any:
         return NSColor.colorWithSRGBRed_green_blue_alpha_(
             rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, alpha
         )
@@ -102,8 +105,8 @@ def make_png() -> None:
     left = center_x - mark_w / 2.0
     bottom = center_y - mark_h / 2.0
     stroke_w = mark_w / 4.0  # 44
-    hole_w = mark_w / 2.0    # 88
-    hole_h = mark_h * 0.6    # 132
+    hole_w = mark_w / 2.0  # 88
+    hole_h = mark_h * 0.6  # 132
     hole_x = left + stroke_w
     hole_y = bottom + stroke_w
 
@@ -128,6 +131,7 @@ def make_png() -> None:
 
 
 def make_icns() -> None:
+    """Build assets/AppIcon.icns from assets/icon.png with sips and iconutil."""
     if ICONSET.exists():
         subprocess.run(["rm", "-rf", str(ICONSET)], check=True)
     ICONSET.mkdir(parents=True)
@@ -145,11 +149,21 @@ def make_icns() -> None:
     }
     for name, px in sizes.items():
         subprocess.run(
-            ["sips", "-z", str(px), str(px), str(ICON_PNG), "--out", str(ICONSET / name)],
+            [
+                "sips",
+                "-z",
+                str(px),
+                str(px),
+                str(ICON_PNG),
+                "--out",
+                str(ICONSET / name),
+            ],
             check=True,
             stdout=subprocess.DEVNULL,
         )
-    subprocess.run(["iconutil", "-c", "icns", str(ICONSET), "-o", str(ICNS)], check=True)
+    subprocess.run(
+        ["iconutil", "-c", "icns", str(ICONSET), "-o", str(ICNS)], check=True
+    )
     subprocess.run(["rm", "-rf", str(ICONSET)], check=True)
 
 

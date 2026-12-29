@@ -2,10 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
-if [[ ! -x ".venv/bin/python" ]]; then
-  python3 -m venv .venv
-  .venv/bin/pip install -q --upgrade pip
-  .venv/bin/pip install -q -r requirements.txt
+if ! poetry run python -c "import AppKit, WebKit" >/dev/null 2>&1; then
+  poetry install --no-interaction
 fi
-export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
-exec ".venv/bin/python" -m opencode_usage "$@"
+exec poetry run python -m opencode_usage "$@"

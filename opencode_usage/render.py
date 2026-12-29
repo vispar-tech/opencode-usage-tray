@@ -1,16 +1,18 @@
-"""HTML rendering for the popover (WKWebView)."""
+"""HTML rendering for the popover and Settings (WKWebView)."""
+
 from __future__ import annotations
 
 import html as html_lib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from .api import Bundle, Meter
-from .config import Config, mask_key
+from .api import Bundle, Meter, ModelInfo
+from .config import LANGUAGES, Settings, mask_key
+from .i18n import models_providers_tag, t
 from .usage import (
     PLAN_LABELS,
-    RANGES,
     RANGE_KEYS,
+    RANGES,
     ModelAgg,
     aggregate,
     fmt_limit,
@@ -41,7 +43,8 @@ CSS = r"""
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   font-size: 13px; line-height: 1.35; -webkit-font-smoothing: antialiased; }
-.wrap { padding: 12px 14px 10px; width: 440px; max-height: 680px; overflow-y: auto; }
+.wrap { padding: 12px 14px 10px; width: 440px; max-height: 680px; overflow-y: auto; scrollbar-width: none; }
+.wrap::-webkit-scrollbar { display: none; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .sub { font-size: 11.5px; color: var(--secondary); margin-top: 1px; }
@@ -61,14 +64,14 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
 .card-title { font-weight: 600; font-size: 13px; }
 .muted { color: var(--muted); }
 .renews { font-size: 11.5px; font-weight: 400; }
-.meter { display: grid; grid-template-columns: 96px minmax(0,1fr) 62px; align-items: center; gap: 10px; padding: 4px 0; }
+.meter { display: grid; grid-template-columns: 112px minmax(0,1fr) 86px; align-items: center; gap: 10px; padding: 4px 0; }
 .meter-name { font-size: 12.5px; }
 .meter-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .track { height: 7px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; border-radius: 3px; background: var(--accent); min-width: 0; }
 .fill.warn { background: var(--warn); }
 .fill.danger { background: var(--danger); }
-.pct { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pct { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
 .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 9px; min-width: 0; }
 .stat-label { font-size: 10.5px; letter-spacing: .03em; color: var(--muted); text-transform: uppercase; }
@@ -129,61 +132,72 @@ def _seg_button(key: str, label: str, active: bool) -> str:
 
 def _meter_row(label: str, meter: Meter, now: datetime) -> str:
     pct = max(0.0, min(100.0, float(meter.percent)))
-    pct_i = int(round(pct))
+    pct_i = round(pct)
     sub = fmt_reset(meter.resets_at, now)
-    cls = "fill danger" if pct >= 90 or meter.status == "rate-limited" else ("fill warn" if pct >= 70 else "fill")
+    used_text = t("percent_used", pct=pct_i)
+    cls = (
+        "fill danger"
+        if pct >= 90 or meter.status == "rate-limited"
+        else ("fill warn" if pct >= 70 else "fill")
+    )
     return (
         '<div class="meter">'
         f'<div class="meter-info"><div class="meter-name">{_esc(label)}</div>'
         f'<div class="meter-sub">{_esc(sub)}</div></div>'
         f'<div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" '
-        f'aria-valuenow="{pct_i}" aria-valuetext="{pct_i}% used">'
+        f'aria-valuenow="{pct_i}" aria-valuetext="{_esc(used_text)}">'
         f'<div class="{cls}" style="width:{pct:.1f}%"></div></div>'
-        f'<div class="pct">{pct_i}% used</div>'
+        f'<div class="pct">{_esc(used_text)}</div>'
         "</div>"
     )
 
 
 def _model_row(
     agg: ModelAgg,
-    models: dict,
-    plan: str,
+    models: dict[str, ModelInfo],
     month_spend: dict[tuple[str, str], Decimal],
 ) -> str:
-    left = monthly_left(agg, models, plan, month_spend)
+    left = monthly_left(agg, models, month_spend)
     if left is None:
         left_html = '<div class="muted">—</div>'
     elif left["kind"] == "free":
-        left_html = '<div class="muted">free</div>'
+        left_html = f'<div class="muted">{_esc(t("free"))}</div>'
     elif left["kind"] == "na":
-        left_html = '<div class="muted">n/a</div>'
+        left_html = f'<div class="muted">{_esc(t("na"))}</div>'
     else:
         remaining = left["remaining"]
+        limit_text = fmt_limit(left["limit"])
         if remaining <= 0:
             left_html = (
-                '<div class="left danger">$0.00 left</div>'
-                f'<div class="model-sub">of {_esc(fmt_limit(left["limit"]))} · 100% used</div>'
+                f'<div class="left danger">{_esc(t("left_exhausted"))}</div>'
+                f'<div class="model-sub">{_esc(t("limit_used_line", limit=limit_text, pct="100.0"))}</div>'
             )
         else:
+            used_pct = f"{left['used_pct']:.1f}"
             left_html = (
-                f'<div class="left">≈ {_esc(fmt_usd(remaining))} left</div>'
-                f'<div class="model-sub">of {_esc(fmt_limit(left["limit"]))} · {left["used_pct"]:.1f}% used</div>'
+                f'<div class="left">{_esc(t("left_remaining", amount=fmt_usd(remaining)))}</div>'
+                f'<div class="model-sub">{_esc(t("limit_used_line", limit=limit_text, pct=used_pct))}</div>'
             )
     sub_parts = [
         agg.provider,
-        f"in {fmt_tokens(agg.input_tokens)}",
-        f"cache {fmt_tokens(agg.cache_read_tokens)}",
-        f"out {fmt_tokens(agg.output_tokens)}",
+        t("token_in", v=fmt_tokens(agg.input_tokens)),
+        t("token_cache", v=fmt_tokens(agg.cache_read_tokens)),
+        t("token_out", v=fmt_tokens(agg.output_tokens)),
     ]
     cache_write = agg.cache_write_5m_tokens + agg.cache_write_1h_tokens
     if cache_write:
-        sub_parts.append(f"cw {fmt_tokens(cache_write)}")
+        sub_parts.append(t("token_cw", v=fmt_tokens(cache_write)))
     sub = " · ".join(sub_parts)
     limit_title = ""
     if left and left["kind"] == "ok":
-        limit_title = (
-            f' title="Monthly limit {_esc(fmt_limit(left["limit"]))} · '
-            f'used this cycle {_esc(fmt_usd(left["spent"]))}"'
+        limit_title = ' title="{}"'.format(
+            _esc(
+                t(
+                    "monthly_tooltip",
+                    limit=fmt_limit(left["limit"]),
+                    spent=fmt_usd(left["spent"]),
+                )
+            )
         )
     return (
         "<tr>"
@@ -195,34 +209,55 @@ def _model_row(
     )
 
 
-def render_html(bundle: Bundle | None, range_key: str = "today", now: datetime | None = None) -> str:
-    now = now or datetime.now(timezone.utc)
-    today = now.astimezone(timezone.utc).date()
+def render_html(
+    bundle: Bundle | None,
+    range_key: str = "today",
+    now: datetime | None = None,
+) -> str:
+    """Render the popover HTML for a bundle and range.
+
+    Returns:
+        Complete HTML document for the popover WKWebView.
+    """
+    settings = Settings.instance()
+    language = settings.language
+    now = now or datetime.now(UTC)
+    today = now.astimezone(UTC).date()
     if range_key not in RANGE_KEYS:
         range_key = "today"
     rows = bundle.rows if bundle else []
     models = bundle.models if bundle else {}
-    plan = bundle.plan if bundle else "go"
+    plan = settings.plan
     errors = bundle.errors if bundle else {}
 
     stats = aggregate(rows, range_key, today)
     monthly_meter = bundle.meters.get("monthly") if bundle and bundle.meters else None
-    cycle_start = month_cycle_start(monthly_meter.resets_at if monthly_meter else None, today)
+    cycle_start = month_cycle_start(
+        monthly_meter.resets_at if monthly_meter else None, today
+    )
     month_spend = monthly_spend_by_model(rows, cycle_start, today)
 
-    ranges_html = "".join(_seg_button(key, label, key == range_key) for key, label in RANGES)
+    ranges_html = "".join(
+        _seg_button(key, t(f"range_{key}"), key == range_key) for key, _ in RANGES
+    )
 
     go_rows = ""
     if bundle and bundle.meters:
-        for key, label in (("rolling", "5-hour window"), ("weekly", "Weekly"), ("monthly", "Monthly")):
+        for key, label_key in (
+            ("rolling", "meter_rolling"),
+            ("weekly", "meter_weekly"),
+            ("monthly", "meter_monthly"),
+        ):
             meter = bundle.meters.get(key)
             if meter is not None:
-                go_rows += _meter_row(label, meter, now)
+                go_rows += _meter_row(t(label_key), meter, now)
     if not go_rows:
-        go_rows = '<div class="empty">Go usage meters unavailable</div>'
+        go_rows = f'<div class="empty">{_esc(t("meter_unavailable"))}</div>'
     plan_badge = ""
     if plan != "go":
-        plan_badge = f'<span class="renews muted">{_esc(PLAN_LABELS.get(plan, plan))}</span>'
+        plan_badge = (
+            f'<span class="renews muted">{_esc(PLAN_LABELS.get(plan, plan))}</span>'
+        )
     go_card = (
         '<section class="card" aria-label="Go usage">'
         f'<div class="card-head"><span class="card-title">Go</span>{plan_badge}</div>'
@@ -231,35 +266,42 @@ def render_html(bundle: Bundle | None, range_key: str = "today", now: datetime |
 
     errors_html = ""
     if errors:
-        items = "".join(f"<li><b>{_esc(key)}:</b> {_esc(message)}</li>" for key, message in errors.items())
-        errors_html = f'<div class="errors"><div class="et">Partial data</div><ul>{items}</ul></div>'
+        items = "".join(
+            f"<li><b>{_esc(key)}:</b> {_esc(message)}</li>"
+            for key, message in errors.items()
+        )
+        errors_html = f'<div class="errors"><div class="et">{_esc(t("partial_data"))}</div><ul>{items}</ul></div>'
 
     stats_html = (
         '<div class="stats">'
-        f'<div class="stat"><div class="stat-label">Cost</div><div class="stat-value">{_esc(fmt_usd(stats.cost))}</div></div>'
-        f'<div class="stat"><div class="stat-label">Requests</div><div class="stat-value">{stats.requests:,}</div></div>'
-        f'<div class="stat"><div class="stat-label">Tokens</div><div class="stat-value">{_esc(fmt_tokens(stats.tokens))}</div></div>'
+        f'<div class="stat"><div class="stat-label">{_esc(t("stat_cost"))}</div><div class="stat-value">{_esc(fmt_usd(stats.cost))}</div></div>'
+        f'<div class="stat"><div class="stat-label">{_esc(t("stat_requests"))}</div><div class="stat-value">{stats.requests:,}</div></div>'
+        f'<div class="stat"><div class="stat-label">{_esc(t("stat_tokens"))}</div><div class="stat-value">{_esc(fmt_tokens(stats.tokens))}</div></div>'
         "</div>"
     )
 
-    model_rows = "".join(_model_row(agg, models, plan, month_spend) for agg in stats.by_model)
+    model_rows = "".join(_model_row(agg, models, month_spend) for agg in stats.by_model)
     if model_rows:
         table_html = (
             '<div class="table-wrap"><table>'
-            "<thead><tr><th>Model</th><th>Req</th><th>Cost</th><th>Monthly left</th></tr></thead>"
+            "<thead><tr>"
+            f"<th>{_esc(t('table_model'))}</th>"
+            f"<th>{_esc(t('table_req'))}</th>"
+            f"<th>{_esc(t('table_cost'))}</th>"
+            f"<th>{_esc(t('table_monthly_left'))}</th>"
+            "</tr></thead>"
             f"<tbody>{model_rows}</tbody></table></div>"
         )
     else:
-        table_html = '<div class="empty">No usage in this range.</div>'
+        table_html = f'<div class="empty">{_esc(t("no_usage"))}</div>'
     providers = len({agg.provider for agg in stats.by_model})
     model_count = len(stats.by_model)
     tag = (
-        f'<span class="tag">{model_count} model{"s" if model_count != 1 else ""} · '
-        f'{providers} provider{"s" if providers != 1 else ""}</span>'
+        f'<span class="tag">{_esc(models_providers_tag(model_count, providers))}</span>'
     )
     models_section = (
         '<section class="section" aria-label="Usage by Model">'
-        f'<div class="sec-head"><span class="sec-title">Usage by Model</span>{tag}</div>'
+        f'<div class="sec-head"><span class="sec-title">{_esc(t("models_title"))}</span>{tag}</div>'
         f"{table_html}</section>"
     )
 
@@ -267,17 +309,25 @@ def render_html(bundle: Bundle | None, range_key: str = "today", now: datetime |
     bars = []
     for day, cost in stats.daily:
         value = float(cost)
-        height = 0.0 if max_cost <= 0 or value <= 0 else max(2.0, value / max_cost * 56.0)
+        height = (
+            0.0 if max_cost <= 0 or value <= 0 else max(2.0, value / max_cost * 56.0)
+        )
         cls = "bar today" if day == today else "bar"
         title = f"{day.isoformat()}: {fmt_usd(value)}"
-        bars.append(f'<div class="bar-wrap" title="{_esc(title)}"><div class="{cls}" style="height:{height:.1f}px"></div></div>')
+        bars.append(
+            f'<div class="bar-wrap" title="{_esc(title)}"><div class="{cls}" style="height:{height:.1f}px"></div></div>'
+        )
     first_day = stats.daily[0][0].isoformat() if stats.daily else ""
     last_day = stats.daily[-1][0].isoformat() if stats.daily else ""
-    chart_caption = "Last 7 days" if range_key == "today" else f"Last {range_key}"
+    if range_key == "today":
+        chart_caption = t("daily_last_7")
+    else:
+        chart_caption = t("daily_last_range", range=t(f"range_{range_key}"))
+    chart_caption = f"{chart_caption} · {t('daily_max', amount=fmt_usd(max_cost))}"
     chart_html = (
         '<section class="section" aria-label="Daily Cost">'
-        '<div class="sec-head"><span class="sec-title">Daily Cost</span>'
-        f'<span class="tag">{_esc(chart_caption)} · max {_esc(fmt_usd(max_cost))}</span></div>'
+        f'<div class="sec-head"><span class="sec-title">{_esc(t("daily_title"))}</span>'
+        f'<span class="tag">{_esc(chart_caption)}</span></div>'
         '<div class="chart-box">'
         f'<div class="chart">{"".join(bars)}</div>'
         f'<div class="chart-axis"><span>{_esc(first_day)}</span><span>{_esc(last_day)}</span></div>'
@@ -288,21 +338,21 @@ def render_html(bundle: Bundle | None, range_key: str = "today", now: datetime |
     console_url = "https://opencode.ai/console"
     footer = (
         '<div class="foot">'
-        f"<span>Updated {_esc(fetched)} · {_esc(PLAN_LABELS.get(plan, plan))}</span>"
+        f"<span>{_esc(t('footer_updated', time=fetched, plan=PLAN_LABELS.get(plan, plan)))}</span>"
         "<span>"
-        "<a href=\"#\" onclick=\"send({action:'view',value:'settings'});return false;\">Settings</a>"
-        "<a href=\"#\" onclick=\"send({action:'refresh'});return false;\">Refresh</a>"
-        f"<a href=\"#\" onclick=\"send({{action:'open',url:'{console_url}'}});return false;\">Open Console ↗</a>"
-        "<a href=\"#\" onclick=\"send({action:'quit'});return false;\">Quit</a>"
+        f"<a href=\"#\" onclick=\"send({{action:'view',value:'settings'}});return false;\">{_esc(t('settings'))}</a>"
+        f'<a href="#" onclick="send({{action:\'refresh\'}});return false;">{_esc(t("refresh"))}</a>'
+        f"<a href=\"#\" onclick=\"send({{action:'open',url:'{console_url}'}});return false;\">{_esc(t('open_console'))}</a>"
+        f'<a href="#" onclick="send({{action:\'quit\'}});return false;">{_esc(t("quit"))}</a>'
         "</span></div>"
     )
 
     return (
-        "<!doctype html><html><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=440\">"
-        f"<style>{CSS}</style></head><body><div class=\"wrap\">"
-        '<div class="head"><div><div class="h1">Usage</div>'
-        '<div class="sub">Track your requests, tokens and spending.</div></div>'
+        f'<!doctype html><html lang="{_esc(language)}"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=440">'
+        f'<style>{CSS}</style></head><body><div class="wrap">'
+        f'<div class="head"><div><div class="h1">{_esc(t("app_title"))}</div>'
+        f'<div class="sub">{_esc(t("subtitle"))}</div></div>'
         f'<div class="ranges">{ranges_html}</div></div>'
         f"{errors_html}{go_card}{stats_html}{models_section}{chart_html}{footer}"
         "</div><script>"
@@ -312,58 +362,87 @@ def render_html(bundle: Bundle | None, range_key: str = "today", now: datetime |
 
 
 def render_loading_html() -> str:
+    """Render the loading placeholder HTML.
+
+    Returns:
+        Complete HTML document showing the loading state.
+    """
+    language = Settings.instance().language
     return (
-        "<!doctype html><html><head><meta charset=\"utf-8\">"
-        f"<style>{CSS}</style></head><body><div class=\"wrap\">"
-        '<div class="h1">Usage</div><div class="empty">Loading usage…</div>'
+        f'<!doctype html><html lang="{_esc(language)}"><head><meta charset="utf-8">'
+        f'<style>{CSS}</style></head><body><div class="wrap">'
+        f'<div class="h1">{_esc(t("app_title"))}</div>'
+        f'<div class="empty">{_esc(t("loading"))}</div>'
         "</div></body></html>"
     )
 
 
-def render_settings_html(cfg: Config, error: str = "") -> str:
-    options = "".join(
-        f'<option value="{_esc(key)}"{" selected" if key == cfg.plan else ""}>{_esc(label)}</option>'
+def render_settings_html(error: str = "") -> str:
+    """Render the Settings form HTML.
+
+    Returns:
+        Complete HTML document with the settings form.
+    """
+    settings = Settings.instance()
+    language = settings.language
+    plan_options = "".join(
+        f'<option value="{_esc(key)}"{" selected" if key == settings.plan else ""}>{_esc(label)}</option>'
         for key, label in PLAN_LABELS.items()
     )
-    saved = bool(cfg.api_key)
-    key_hint = (
-        f"Saved key: {_esc(mask_key(cfg.api_key))} — leave blank to keep it."
-        if saved
-        else "No API key saved yet."
+    language_options = "".join(
+        f'<option value="{_esc(code)}"{" selected" if language == code else ""}>{_esc(label)}</option>'
+        for code, label in LANGUAGES
     )
-    placeholder = "Paste API key" if not saved else "Leave blank to keep saved key"
-    error_html = f'<div class="errors" style="margin:10px 0 0">{_esc(error)}</div>' if error else ""
+    saved = bool(settings.api_key)
+    key_hint = (
+        t("api_key_hint_saved", masked=mask_key(settings.api_key))
+        if saved
+        else t("api_key_hint_empty")
+    )
+    placeholder = t(
+        "api_key_placeholder_saved" if saved else "api_key_placeholder_empty"
+    )
+    error_html = (
+        f'<div class="errors" style="margin:10px 0 0">{_esc(error)}</div>'
+        if error
+        else ""
+    )
+    note = (
+        f"{_esc(t('settings_note_a'))}<b>Usage › Read</b>{_esc(t('settings_note_link'))}"
+        "<a href=\"#\" onclick=\"send({action:'open',url:'https://opencode.ai/console'});return false;\" "
+        f'style="color: var(--secondary)">opencode.ai/console</a>{_esc(t("settings_note_tail"))}'
+    )
     return (
-        "<!doctype html><html><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=440\">"
-        f"<style>{CSS}</style></head><body><div class=\"wrap\">"
-        '<div class="head"><div><div class="h1">Settings</div>'
-        '<div class="sub">Stored locally on this Mac.</div></div>'
-        '<button type="button" class="btn" onclick="send({action:\'view\',value:\'main\'})">Back</button></div>'
+        f'<!doctype html><html lang="{_esc(language)}"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=440">'
+        f'<style>{CSS}</style></head><body><div class="wrap">'
+        f'<div class="head"><div><div class="h1">{_esc(t("settings"))}</div>'
+        f'<div class="sub">{_esc(t("settings_subtitle"))}</div></div>'
+        f'<button type="button" class="btn" onclick="send({{action:\'view\',value:\'main\'}})">{_esc(t("back"))}</button></div>'
         '<form class="form" onsubmit="return saveSettings()">'
-        '<label for="api_key">OpenCode Console API key</label>'
-        f'<input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false" '
+        f'<label for="api_key">{_esc(t("api_key_label"))}</label>'
+        '<input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false" '
         f'placeholder="{_esc(placeholder)}">'
-        f'<div class="hint">{key_hint}</div>'
-        '<label for="plan">Go plan</label>'
-        f'<select id="plan" name="plan">{options}</select>'
-        '<label for="refresh">Refresh interval (seconds)</label>'
-        f'<input id="refresh" name="refresh" type="number" min="15" step="1" value="{int(cfg.refresh_seconds)}">'
+        f'<div class="hint">{_esc(key_hint)}</div>'
+        f'<label for="plan">{_esc(t("plan_label"))}</label>'
+        f'<select id="plan" name="plan">{plan_options}</select>'
+        f'<label for="language">{_esc(t("language_label"))}</label>'
+        f'<select id="language" name="language">{language_options}</select>'
+        f'<label for="refresh">{_esc(t("refresh_label"))}</label>'
+        f'<input id="refresh" name="refresh" type="number" min="15" step="1" value="{int(settings.refresh_seconds)}">'
         f"{error_html}"
         '<div class="btn-row">'
-        '<button type="button" class="btn" onclick="send({action:\'view\',value:\'main\'})">Cancel</button>'
-        '<button type="submit" class="btn primary">Save</button>'
+        f'<button type="button" class="btn" onclick="send({{action:\'view\',value:\'main\'}})">{_esc(t("cancel"))}</button>'
+        f'<button type="submit" class="btn primary">{_esc(t("save"))}</button>'
         "</div></form>"
-        '<div class="note">Use an owner/admin API key with <b>Usage › Read</b> access from '
-        '<a href="#" onclick="send({action:\'open\',url:\'https://opencode.ai/console\'});return false;" '
-        'style="color: var(--secondary)">opencode.ai/console</a>. The key is stored in '
-        "Application Support with file permissions 600.</div>"
+        f'<div class="note">{note}</div>'
         "</div><script>"
         "function send(m){try{window.webkit.messageHandlers.app.postMessage(m);}catch(e){}}"
         "function saveSettings(){"
         "send({action:'save_settings',"
         "api_key:document.getElementById('api_key').value,"
         "plan:document.getElementById('plan').value,"
+        "language:document.getElementById('language').value,"
         "refresh_seconds:document.getElementById('refresh').value});"
         "return false;}"
         "</script></body></html>"

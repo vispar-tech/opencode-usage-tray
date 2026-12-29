@@ -1,93 +1,101 @@
 # OpenCode Usage — macOS menu bar
 
+**English** | [Русский](README.ru.md)
+
 <img src="assets/icon.png" width="128" alt="OpenCode Usage icon">
 
-Компактный status bar item для macOS: в строке меню `$0.69 · 5h 0%`, по клику — поповер с Go-лимитами, расходом, разбивкой по моделям и остатком месячного лимита по каждой модели. Настройки вводятся прямо в приложении — `.env` не нужен.
+A compact macOS status bar item: the menu bar shows `$0.69 · 5h 0%`, and clicking it opens a popover with Go limits, cost, per-model usage and the remaining monthly limit per model. Settings are entered right in the app — no `.env` needed. The UI is available in **English** (default) and **Russian** (switchable in Settings → Language).
 
-## Установка
+## Install
 
-1. Скачать `OpenCode-Usage-0.1.1-arm64.dmg` со страницы [Releases](https://github.com/vispar-tech/opencode-usage-tray/releases).
-2. Открыть DMG, перетащить **OpenCode Usage** в **Applications**.
-3. Запустить приложение из Applications. Сборка подписана ad-hoc (без нотаризации Apple), поэтому при первом запуске macOS может попросить **Right-click → Open** или разрешить в **System Settings → Privacy & Security → Open Anyway**.
-4. В открывшемся окне **Settings** вставить API-ключ OpenCode Console (нужен ключ владельца/админа с правом **Usage › Read**), выбрать план (`Go`, `Go Plus`, `Go Teams`) и интервал обновления. Нажать **Save**.
+1. Download `OpenCode-Usage-0.2.0-arm64.dmg` from [Releases](https://github.com/vispar-tech/opencode-usage-tray/releases).
+2. Open the DMG and drag **OpenCode Usage** into **Applications**.
+3. Launch it from Applications. The build is ad-hoc signed (not notarized by Apple), so on first launch macOS may ask you to **Right-click → Open** or allow it in **System Settings → Privacy & Security → Open Anyway**.
+4. In the **Settings** screen, paste an OpenCode Console API key (owner/admin key with **Usage › Read**), pick the Go plan (`Go` / `Go Plus` / `Go Teams`), the language (`English` / `Русский`) and the refresh interval. Click **Save**.
 
-Сборка: Apple Silicon (`arm64`), проверено на macOS 14.4.
+Build target: Apple Silicon (`arm64`), tested on macOS 14.4.
 
-Настройки хранятся локально в `~/Library/Application Support/OpenCode Usage/config.json` (права `600`). Ключ можно изменить в любой момент через **Settings** в поповере.
+Settings are stored locally in `~/Library/Application Support/OpenCode Usage/config.json` (permissions `600`).
 
-## Что показывает
+## Features
 
-- **Строка меню:** расход за сегодня (UTC) и 5-часовое окно — `$0.69 · 5h 0%`.
-- **Поповер:**
-  - Go: `5-hour window`, `Weekly`, `Monthly` — прогресс-бары, `% used`, `Resets in ...`.
-  - `Cost / Requests / Tokens` за диапазон `Today / 7d / 30d / 90d`.
-  - `Usage by Model`: запросы, стоимость, токены и **Monthly left** — остаток месячного лимита модели.
-  - `Daily Cost` — дневные бары.
+- **Menu bar:** today's spend (UTC) and the 5-hour window — `$0.69 · 5h 0%` (Russian UI: `5ч 0%`).
+- **Popover:**
+  - Go: `5-hour window`, `Weekly`, `Monthly` — progress bars, `% used`, `Resets in ...`.
+  - `Cost / Requests / Tokens` for the `Today / 7d / 30d / 90d` range.
+  - `Usage by Model`: requests, cost, tokens and **Monthly left** — the remaining monthly limit for each model.
+  - `Daily Cost` — daily bars.
   - `Settings`, `Refresh`, `Open Console ↗`, `Quit`.
-- Автообновление (по умолчанию раз в 60 секунд, минимум 15).
+- Auto-refresh (60 seconds by default, minimum 15).
+- UI language: English (default) / Russian; stored in settings.
 
-## Данные
+## Data sources
 
-Только документированные публичные эндпоинты OpenCode:
+Only documented public OpenCode endpoints:
 
-| Блок | Источник | Авторизация |
+| Block | Source | Auth |
 |---|---|---|
 | 5-hour / Weekly / Monthly (%, resets) | `GET https://opencode.ai/inference/go/v1/usage` | API key |
-| Лимиты моделей | `GET https://opencode.ai/inference/go/v1/models` (`go.monthly_usage`) | не нужна |
-| Cost / Requests / Tokens, Usage by Model, Daily Cost | `GET https://opencode.ai/console/api/v2/usage/export?range=90d` (+ `user_id` из `/console/api/v2/me` для personal key) | API key (нужен scope **Usage › Read**, владелец/админ) |
+| Model limits | `GET https://opencode.ai/inference/go/v1/models` (`go.monthly_usage`) | none |
+| Cost / Requests / Tokens, Usage by Model, Daily Cost | `GET https://opencode.ai/console/api/v2/usage/export?range=90d` (+ `user_id` from `/console/api/v2/me` for personal keys) | API key (scope **Usage › Read**, owner/admin) |
 
-## Как считается «Monthly left» в Usage by Model
+## How “Monthly left” is calculated
 
-Для строк с провайдером `opencode-go` берётся лимит модели из каталога (`go.monthly_usage[план]`, например `$100` для `deepseek-v4.1-flash` на плане Go) и вычитается `cost_usd` этой модели за текущий биллинг-цикл (из экспорта, начало цикла = `monthly.resetsAt` минус 1 месяц). Показывается `≈ $X left` и процент использования. Это оценка по документации Go: `$1.50` на модели с лимитом `$15` = `10%` месячного лимита. Общий процент Monthly в карточке Go — точный, из `/inference/go/v1/usage`.
+For rows from the `opencode-go` provider, the model's limit is taken from the catalog (`go.monthly_usage[plan]`, e.g. `$100` for `deepseek-v4.1-flash` on the Go plan) and the model's `cost_usd` for the current billing cycle is subtracted (cycle start = `monthly.resetsAt` minus one month). The popover shows `≈ $X left` and the used percentage. This is an estimate following the Go docs: `$1.50` on a model with a `$15` limit uses `10%` of the monthly allowance. The overall Monthly percentage in the Go card is exact, from `/inference/go/v1/usage`.
 
-## Ограничения
+## Limitations
 
-- `usage/export` отдаёт только **дневную** агрегацию (UTC), поэтому вместо почасового графика — **Daily Cost** по дням, а «Today» — сегодняшний UTC-день.
-- **Request Log** и **Credits** не показываются: в публичном API этих данных нет.
-- Экспорт требует ключ владельца/админа с правом **Usage › Read**; иначе в поповере будет баннер с текстом ошибки.
-- Приложение не нотаризовано Apple (ad-hoc подпись); для распространения без предупреждений Gatekeeper нужен Developer ID сертификат и notarization.
+- `usage/export` only provides **daily** aggregation (UTC), so instead of an hourly chart there is **Daily Cost** by day, and “Today” means today's UTC day.
+- **Request Log** and **Credits** are not shown: the public API does not expose them.
+- Export requires an owner/admin key with **Usage › Read**; otherwise the popover shows a banner with the error text.
+- The app is not notarized by Apple (ad-hoc signature); distributing without Gatekeeper warnings requires a Developer ID certificate and notarization.
 
-## Разработка
+## Development
+
+Dependencies are managed with [Poetry](https://python-poetry.org/) (`pyproject.toml` + `poetry.lock`, virtualenv in `.venv` via `poetry.toml`).
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest discover -s tests -v   # тесты логики без сети
+poetry install                                      # install runtime + dev (PyInstaller) deps
+poetry run python -m unittest discover -s tests -v  # logic tests, no network
+poetry run ruff check .                             # linter
+poetry run mypy opencode_usage                      # type check
+poetry run python -m opencode_usage --print         # text summary (uses Application Support config)
 
-./run.sh --print                                    # текстовый отчёт (использует Application Support config)
-./run.sh                                            # запуск из исходников
-./scripts/build_dist.sh                             # PyInstaller .app + DMG в dist/
+./run.sh                                            # run from source (uses Poetry env)
+./scripts/build_dist.sh                             # PyInstaller .app + DMG in dist/
 ```
 
-Для отладки можно указать отдельную папку настроек: `--config-dir /tmp/oc-config` или `OPENCODE_USAGE_CONFIG_DIR=/tmp/oc-config`.
+For debugging, point to a separate settings folder: `--config-dir /tmp/oc-config` or `OPENCODE_USAGE_CONFIG_DIR=/tmp/oc-config`.
 
-## Структура
+## Structure
 
 ```
 .
 ├── .gitignore
-├── README.md
-├── pyproject.toml
-├── requirements.txt
+├── README.md                # English (default)
+├── README.ru.md             # Russian
+├── pyproject.toml           # Poetry metadata/dependencies
+├── poetry.lock
+├── poetry.toml              # virtualenv in project (.venv)
 ├── run.sh
 ├── assets/
-│   ├── AppIcon.icns         # иконка macOS-приложения
-│   └── icon.png             # исходник/превью иконки 1024×1024
+│   ├── AppIcon.icns         # macOS app icon
+│   └── icon.png             # icon source/preview (1024×1024)
 ├── packaging/
-│   └── launcher.py          # точка входа для PyInstaller
+│   └── launcher.py          # PyInstaller entry point
 ├── scripts/
-│   ├── build_dist.sh        # сборка .app (PyInstaller) + DMG + SHA256SUMS в dist/
-│   └── make_icon.py         # генерация icon.png и AppIcon.icns
-├── src/
-│   └── opencode_usage/
-│       ├── __init__.py
-│       ├── __main__.py
-│       ├── api.py           # HTTP-клиент, парсинг JSON/CSV, collect()
-│       ├── cli.py           # argparse, --print / --html / запуск GUI
-│       ├── config.py        # настройки в Application Support/config.json
-│       ├── render.py        # HTML поповера и Settings
-│       ├── ui.py            # PyObjC: NSStatusItem + NSPopover + WKWebView
-│       └── usage.py         # агрегация, форматирование, месячный остаток
+│   ├── build_dist.sh        # .app (PyInstaller) + DMG + SHA256SUMS in dist/
+│   └── make_icon.py         # generates icon.png and AppIcon.icns
+├── opencode_usage/
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── api.py               # HTTP client, JSON/CSV parsing, collect()
+│   ├── cli.py               # argparse, --print / --html / GUI launch
+│   ├── config.py            # Settings singleton (Application Support/config.json)
+│   ├── i18n.py              # English/Russian UI strings
+│   ├── render.py            # popover and Settings HTML
+│   ├── ui.py                # PyObjC: NSStatusItem + NSPopover + WKWebView
+│   └── usage.py             # aggregation, formatting, monthly left
 └── tests/
     └── test_usage.py
 ```

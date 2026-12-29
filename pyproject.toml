@@ -1,19 +1,84 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
 [project]
 name = "opencode-usage-menubar"
-version = "0.1.1"
-description = "macOS menu bar app for OpenCode usage"
-requires-python = ">=3.10"
+version = "0.2.0"
+description = "macOS menu bar app for OpenCode usage (English / Русский)"
+authors = [{ name = "vispar-tech" }]
+maintainers = [{ name = "vispar-tech" }]
+readme = "README.md"
+requires-python = ">=3.14,<4.0"
 dependencies = [
-  "pyobjc-framework-Cocoa>=10; sys_platform == 'darwin'",
-  "pyobjc-framework-WebKit>=10; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa (>=10,<14)",
+    "pyobjc-framework-WebKit (>=10,<14)",
 ]
 
 [project.scripts]
 opencode-usage = "opencode_usage.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.poetry]
+packages = [{ include = "opencode_usage" }]
+
+[tool.poetry.group.dev.dependencies]
+pyinstaller = { version = ">=6.22.3,<7", python = ">=3.14,<3.16" }
+ruff = ">=0.14.6,<1"
+mypy = ">=2.3.1,<3"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+ignore_missing_imports = true
+allow_subclassing_any = true
+allow_untyped_calls = true
+pretty = true
+show_error_codes = true
+implicit_reexport = true
+allow_untyped_decorators = true
+warn_unused_ignores = false
+warn_return_any = false
+namespace_packages = true
+
+[tool.ruff]
+target-version = "py314"
+preview = true
+line-length = 88
+exclude = [".venv/", "dist/", "build/", "assets/", "pyproject.toml"]
+
+[tool.ruff.format]
+preview = false
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "C90", "I", "N", "D", "ANN", "S", "B", "C4", "ISC", "PIE",
+    "T20", "PYI", "Q", "RSE", "RET", "SLF", "SIM", "PTH", "ERA", "PL", "RUF",
+    "FA102", "UP", "DOC",
+]
+ignore = ["B008", "D104", "D100", "ANN401", "PLR6301"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# Tests rely on asserts, local imports, and Russian expected strings; names document intent.
+"tests/*" = ["S101", "PLC0415", "RUF001", "RUF029", "PLC1901", "D101", "D102", "D103"]
+# Icon build helper invokes fixed macOS tools (sips, iconutil, rm) and draws in one pass.
+"scripts/*" = ["T201", "S404", "S603", "S607", "PLR0914", "PLR0915", "E501"]
+# Bilingual UI strings intentionally contain Cyrillic and long copy.
+"opencode_usage/i18n.py" = ["RUF001", "RUF002", "RUF003"]
+# HTML/CSS fragments exceed 88 chars; render builders are long by nature; "›" is UI copy.
+"opencode_usage/render.py" = ["E501", "C901", "PLR0914", "PLR0915", "RUF001"]
+# PyObjC requires Objective-C selector names and `self = objc.super().init()`; stderr log.
+"opencode_usage/ui.py" = ["N802", "PLW0642", "T201", "C901"]
+# CLI prints human-readable output by design.
+"opencode_usage/cli.py" = ["T201"]
+# urllib only fetches fixed HTTPS OpenCode API endpoints.
+"opencode_usage/api.py" = ["S310"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+ignore-decorators = ["typing.overload"]
+
+[tool.ruff.lint.pylint]
+allow-magic-value-types = ["int", "str", "float", "bytes"]

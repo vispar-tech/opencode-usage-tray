@@ -1,2 +1,0 @@
-pyobjc-framework-Cocoa>=10
-pyobjc-framework-WebKit>=10

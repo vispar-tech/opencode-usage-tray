@@ -5,27 +5,22 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
-if [[ ! -x ".venv/bin/python" ]]; then
-  python3 -m venv .venv
-  .venv/bin/pip install -q --upgrade pip
-  .venv/bin/pip install -q -r requirements.txt
-fi
-if ! .venv/bin/python -c "import PyInstaller" >/dev/null 2>&1; then
-  .venv/bin/pip install -q pyinstaller
+if ! poetry run python -c "import AppKit, WebKit, PyInstaller" >/dev/null 2>&1; then
+  poetry install --no-interaction
 fi
 
-VERSION="$(.venv/bin/python -c "import sys; sys.path.insert(0, 'src'); import opencode_usage; print(opencode_usage.__version__)")"
+VERSION="$(poetry run python -c "import opencode_usage; print(opencode_usage.__version__)")"
 ARCH="$(uname -m)"
 
 rm -rf "dist" "build/pyinstaller" "build/dmg"
 mkdir -p dist build/pyinstaller build/dmg
 
-.venv/bin/pyinstaller \
+poetry run pyinstaller \
   --noconfirm --clean --windowed \
   --name "OpenCode Usage" \
   --osx-bundle-identifier "local.opencode.usage-menubar" \
   --icon "$ROOT/assets/AppIcon.icns" \
-  --paths src \
+  --paths "$ROOT" \
   --distpath dist \
   --workpath build/pyinstaller \
   --specpath build/pyinstaller \
