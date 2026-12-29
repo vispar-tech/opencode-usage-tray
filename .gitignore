@@ -1,0 +1,10 @@
+.venv/
+.env
+.opencode-usage.log
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+*.app/
+.DS_Store
